@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tank Havoc</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Bangers&display=swap');
+        body {
+            font-family: 'Bangers', cursive;
+            background-color: #1a202c; /* Equivalent to Tailwind's bg-gray-900 */
+            color: #f7fafc; /* Equivalent to Tailwind's text-gray-100 */
+            overflow: hidden;
+            touch-action: none; /* Disable touch actions like pinch-to-zoom */
+        }
+        .text-shadow {
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        canvas {
+            background-color: #2d3748; /* bg-gray-800 */
+            background-image: 
+                linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+            background-size: 20px 20px;
+            cursor: crosshair;
+            border: 4px solid #4a5568; /* border-gray-700 */
+        }
+        .controls-card {
+            background-color: rgba(45, 55, 72, 0.8); /* bg-gray-800 with opacity */
+            backdrop-filter: blur(5px);
+        }
+        .key-btn {
+            background-color: #4a5568; /* bg-gray-700 */
+            border-bottom: 3px solid #2d3748; /* border-gray-800 */
+        }
+        .key-btn:active {
+            transform: translateY(2px);
+            border-bottom-width: 1px;
+        }
+        #message-box {
+            transition: opacity 0.5s, transform 0.5s;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center h-screen p-4">
+
+    <!-- Game Title -->
+    <h1 class="text-6xl md:text-7xl font-bold text-yellow-400 text-shadow mb-2 tracking-wider">Tank Havoc</h1>
+    
+    <!-- Scoreboard -->
+    <div class="flex justify-around w-full max-w-4xl text-4xl mb-4 text-shadow">
+        <div class="text-center">
+            <span class="text-red-500">Player 1</span>
+            <span id="score1" class="ml-3 text-white">0</span>
+        </div>
+        <div class="text-center">
+            <span class="text-blue-500">Player 2</span>
+            <span id="score2" class="ml-3 text-white">0</span>
+        </div>
+    </div>
+
+    <!-- Game Canvas and Message Box Container -->
+    <div class="relative w-full max-w-4xl aspect-video rounded-lg shadow-2xl">
+        <canvas id="gameCanvas" class="w-full h-full rounded-lg"></canvas>
+        <div id="message-box" class="absolute inset-0 flex items-center justify-center bg-black bg-opacity-70 rounded-lg opacity-0 pointer-events-none transform scale-110">
+            <h2 id="message-text" class="text-7xl text-white text-shadow text-center"></h2>
+        </div>
+    </div>
+
+    <!-- Controls Display -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 w-full max-w-4xl">
+        <!-- Player 1 Controls -->
+        <div class="controls-card p-3 rounded-lg border-2 border-red-500">
+            <h3 class="text-2xl text-center text-red-500">Player 1 Controls</h3>
+            <div class="flex justify-center items-center gap-2 mt-2 text-lg">
+                <div class="flex flex-col items-center">
+                    <div class="key-btn px-4 py-2 rounded-md">W</div>
+                    <div class="flex gap-2 mt-1">
+                        <div class="key-btn px-4 py-2 rounded-md">A</div>
+                        <div class="key-btn px-4 py-2 rounded-md">S</div>
+                        <div class="key-btn px-4 py-2 rounded-md">D</div>
+                    </div>
+                </div>
+                <div class="ml-4 flex flex-col items-center">
+                    <div class="key-btn px-4 py-2 rounded-md">Q</div>
+                    <span class="text-sm mt-1">Shoot</span>
+                </div>
+            </div>
+        </div>
+        <!-- Player 2 Controls -->
+        <div class="controls-card p-3 rounded-lg border-2 border-blue-500">
+            <h3 class="text-2xl text-center text-blue-500">Player 2 Controls</h3>
+            <div class="flex justify-center items-center gap-2 mt-2 text-lg">
+                <div class="flex flex-col items-center">
+                    <div class="key-btn px-4 py-2 rounded-md">↑</div>
+                     <div class="flex gap-2 mt-1">
+                        <div class="key-btn px-4 py-2 rounded-md">←</div>
+                        <div class="key-btn px-4 py-2 rounded-md">↓</div>
+                        <div class="key-btn px-4 py-2 rounded-md">→</div>
+                    </div>
+                </div>
+                <div class="ml-4 flex flex-col items-center">
+                     <div class="key-btn px-4 py-2 rounded-md">M</div>
+                     <span class="text-sm mt-1">Shoot</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        // --- DOM Elements ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const score1El = document.getElementById('score1');
+        const score2El = document.getElementById('score2');
+        const messageBox = document.getElementById('message-box');
+        const messageText = document.getElementById('message-text');
+
+        // --- Game Configuration ---
+        const TANK_WIDTH = 35;
+        const TANK_HEIGHT = 30;
+        const TURRET_LENGTH = 30;
+        const TANK_SPEED = 2;
+        const TANK_ROTATION_SPEED = 0.05;
+        const BULLET_SPEED = 5;
+        const BULLET_RADIUS = 4;
+        const MAX_BOUNCES = 5;
+        const COOLDOWN = 60; // frames
+
+        // --- Game State ---
+        let keys = {};
+        let tanks = [];
+        let bullets = [];
+        let walls = [];
+        let scores = { player1: 0, player2: 0 };
+        let gameActive = true;
+        let currentMapIndex = -1; // Start at -1 to ensure first map is always random
+
+        // --- Utility Functions ---
+        const degToRad = (d) => d * Math.PI / 180;
+        const showMessage = (text, duration = 2000) => {
+            messageText.textContent = text;
+            messageBox.style.opacity = '1';
+            messageBox.style.transform = 'scale(1)';
+            if (duration > 0) {
+                setTimeout(() => {
+                    messageBox.style.opacity = '0';
+                    messageBox.style.transform = 'scale(1.1)';
+                }, duration);
+            }
+        };
+
+        // --- Map Definitions ---
+        const maps = [
+            { // 0: Classic Maze
+                generateWalls: (w, h) => [
+                    { x1: w * 0.2, y1: 0, x2: w * 0.2, y2: h * 0.6 },
+                    { x1: w * 0.8, y1: h, x2: w * 0.8, y2: h * 0.4 },
+                    { x1: 0, y1: h * 0.3, x2: w * 0.4, y2: h * 0.3 },
+                    { x1: w, y1: h * 0.7, x2: w * 0.6, y2: h * 0.7 },
+                    { x1: w * 0.5, y1: h * 0.3, x2: w * 0.5, y2: h * 0.7 },
+                ],
+                spawns: [
+                    { x: 0.1, y: 0.5, angle: 0 },
+                    { x: 0.9, y: 0.5, angle: degToRad(180) }
+                ]
+            },
+            { // 1: Crossfire
+                generateWalls: (w, h) => [
+                    { x1: w * 0.5, y1: 0, x2: w * 0.5, y2: h * 0.35 },
+                    { x1: w * 0.5, y1: h, x2: w * 0.5, y2: h * 0.65 },
+                    { x1: 0, y1: h * 0.5, x2: w * 0.35, y2: h * 0.5 },
+                    { x1: w, y1: h * 0.5, x2: w * 0.65, y2: h * 0.5 },
+                ],
+                spawns: [
+                    { x: 0.1, y: 0.1, angle: degToRad(45) },
+                    { x: 0.9, y: 0.9, angle: degToRad(225) }
+                ]
+            },
+            { // 2: Pillars
+                generateWalls: (w, h) => [
+                    { x1: w * 0.25, y1: h*0.25, x2: w * 0.25, y2: h * 0.4 },
+                    { x1: w * 0.25, y1: h*0.75, x2: w * 0.25, y2: h * 0.6 },
+                    { x1: w * 0.75, y1: h*0.25, x2: w * 0.75, y2: h * 0.4 },
+                    { x1: w * 0.75, y1: h*0.75, x2: w * 0.75, y2: h * 0.6 },
+                ],
+                spawns: [
+                    { x: 0.9, y: 0.1, angle: degToRad(135) },
+                    { x: 0.1, y: 0.9, angle: degToRad(315) }
+                ]
+            },
+            { // 3: Corridors
+                generateWalls: (w, h) => [
+                    { x1: 0, y1: h*0.5, x2: w, y2: h * 0.5 },
+                    { x1: w*0.2, y1: h*0.2, x2: w*0.8, y2: h*0.2},
+                    { x1: w*0.2, y1: h*0.8, x2: w*0.8, y2: h*0.8},
+                ],
+                spawns: [
+                    { x: 0.1, y: 0.1, angle: 0 },
+                    { x: 0.9, y: 0.9, angle: degToRad(180) }
+                ]
+            },
+            { // 4: Open Field
+                generateWalls: (w, h) => [
+                    { x1: w * 0.2, y1: h * 0.2, x2: w * 0.3, y2: h * 0.3 },
+                    { x1: w * 0.8, y1: h * 0.8, x2: w * 0.7, y2: h * 0.7 },
+                    { x1: w * 0.2, y1: h * 0.8, x2: w * 0.3, y2: h * 0.7 },
+                    { x1: w * 0.8, y1: h * 0.2, x2: w * 0.7, y2: h * 0.3 },
+                ],
+                spawns: [
+                    { x: 0.5, y: 0.1, angle: degToRad(90) },
+                    { x: 0.5, y: 0.9, angle: degToRad(270) }
+                ]
+            }
+        ];
+
+        // --- Classes ---
+        class Tank {
+            constructor(x, y, color, controls, initialAngle = Math.random() * Math.PI * 2) {
+                this.x = x;
+                this.y = y;
+                this.width = TANK_WIDTH;
+                this.height = TANK_HEIGHT;
+                this.color = color;
+                this.angle = initialAngle;
+                this.controls = controls;
+                this.score = 0;
+                this.cooldown = 0;
+                this.isDestroyed = false;
+            }
+
+            draw() {
+                if (this.isDestroyed) return;
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+
+                // Body
+                ctx.fillStyle = this.color;
+                ctx.fillRect(-this.width / 2, -this.height / 2, this.width, this.height);
+                
+                // Turret base
+                ctx.fillStyle = shadeColor(this.color, -20);
+                ctx.beginPath();
+                ctx.arc(0, 0, this.height / 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Turret barrel
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(TURRET_LENGTH, 0);
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            update() {
+                if (this.isDestroyed) return;
+                
+                if (keys[this.controls.left]) this.angle -= TANK_ROTATION_SPEED;
+                if (keys[this.controls.right]) this.angle += TANK_ROTATION_SPEED;
+
+                if (keys[this.controls.forward]) {
+                    const nextX = this.x + Math.cos(this.angle) * TANK_SPEED;
+                    const nextY = this.y + Math.sin(this.angle) * TANK_SPEED;
+                    if (!this.checkWallCollision(nextX, nextY)) {
+                        this.x = nextX;
+                        this.y = nextY;
+                    }
+                }
+                if (keys[this.controls.backward]) {
+                    const nextX = this.x - Math.cos(this.angle) * TANK_SPEED;
+                    const nextY = this.y - Math.sin(this.angle) * TANK_SPEED;
+                    if (!this.checkWallCollision(nextX, nextY)) {
+                        this.x = nextX;
+                        this.y = nextY;
+                    }
+                }
+
+                if (this.cooldown > 0) this.cooldown--;
+
+                if (keys[this.controls.shoot] && this.cooldown === 0) {
+                    this.shoot();
+                    this.cooldown = COOLDOWN;
+                }
+            }
+            
+            checkWallCollision(nextX, nextY) {
+                // A simplified collision check based on the tank's corners
+                const corners = [
+                    {x: nextX - this.width/2, y: nextY - this.height/2},
+                    {x: nextX + this.width/2, y: nextY - this.height/2},
+                    {x: nextX - this.width/2, y: nextY + this.height/2},
+                    {x: nextX + this.width/2, y: nextY + this.height/2}
+                ];
+
+                for(const wall of walls) {
+                    for(const corner of corners) {
+                        // This is a basic check, more complex rotation would need better geometry
+                        if (isRectIntersectingLine(
+                            { x: nextX - this.width/2, y: nextY - this.height/2, width: this.width, height: this.height },
+                            wall
+                        )) {
+                             return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            shoot() {
+                const bulletX = this.x + Math.cos(this.angle) * TURRET_LENGTH;
+                const bulletY = this.y + Math.sin(this.angle) * TURRET_LENGTH;
+                bullets.push(new Bullet(bulletX, bulletY, this.angle, this.color, this));
+            }
+            
+            destroy() {
+                this.isDestroyed = true;
+            }
+        }
+
+        class Bullet {
+            constructor(x, y, angle, color, owner) {
+                this.x = x;
+                this.y = y;
+                this.radius = BULLET_RADIUS;
+                this.angle = angle;
+                this.speed = BULLET_SPEED;
+                this.color = color;
+                this.owner = owner;
+                this.bounces = 0;
+                this.dx = Math.cos(angle) * this.speed;
+                this.dy = Math.sin(angle) * this.speed;
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            update() {
+                this.x += this.dx;
+                this.y += this.dy;
+
+                // Wall collision and bouncing
+                for (const wall of walls) {
+                    const hit = lineCircleCollision(wall, this);
+                    if (hit) {
+                        this.bounces++;
+                        if (wall.y1 === wall.y2) { // Horizontal wall
+                            this.dy *= -1;
+                        } else { // Vertical wall
+                            this.dx *= -1;
+                        }
+                        // Move bullet out of wall to prevent multiple hits
+                        while(lineCircleCollision(wall, this)) {
+                            this.x += this.dx/this.speed;
+                            this.y += this.dy/this.speed;
+                        }
+                        return; // Exit after first bounce detection per frame
+                    }
+                }
+
+            }
+        }
+
+        // --- Collision Detection ---
+        function isPointInTank(px, py, tank) {
+            // A simplified check using distance, treating tank as a circle for hit detection
+            const dx = px - tank.x;
+            const dy = py - tank.y;
+            return (dx * dx + dy * dy) < (tank.width / 2 * tank.width / 2);
+        }
+
+        function lineCircleCollision(line, circle) {
+            const len_sq = (line.x2 - line.x1) * (line.x2 - line.x1) + (line.y2 - line.y1) * (line.y2 - line.y1);
+            if (len_sq === 0) { // line is a point
+                const dx = circle.x - line.x1;
+                const dy = circle.y - line.y1;
+                return dx*dx + dy*dy <= circle.radius * circle.radius;
+            }
+
+            let t = ((circle.x - line.x1) * (line.x2 - line.x1) + (circle.y - line.y1) * (line.y2 - line.y1)) / len_sq;
+            t = Math.max(0, Math.min(1, t));
+
+            const closestX = line.x1 + t * (line.x2 - line.x1);
+            const closestY = line.y1 + t * (line.y2 - line.y1);
+
+            const dx_c = circle.x - closestX;
+            const dy_c = circle.y - closestY;
+
+            return (dx_c*dx_c + dy_c*dy_c) <= circle.radius * circle.radius;
+        }
+
+        function isRectIntersectingLine(rect, line) {
+            const { x, y, width, height } = rect;
+            const { x1, y1, x2, y2 } = line;
+
+            const left = lineLine(x1, y1, x2, y2, x, y, x, y + height);
+            const right = lineLine(x1, y1, x2, y2, x + width, y, x + width, y + height);
+            const top = lineLine(x1, y1, x2, y2, x, y, x + width, y);
+            const bottom = lineLine(x1, y1, x2, y2, x, y + height, x + width, y + height);
+
+            return left || right || top || bottom;
+        }
+
+        function lineLine(x1, y1, x2, y2, x3, y3, x4, y4) {
+            const uA = ((x4 - x3) * (y1 - y3) - (y4 - y3) * (x1 - x3)) / ((y4 - y3) * (x2 - x1) - (x4 - x3) * (y2 - y1));
+            const uB = ((x2 - x1) * (y1 - y3) - (y2 - y1) * (x1 - x3)) / ((y4 - y3) * (x2 - x1) - (x4 - x3) * (y2 - y1));
+            return uA >= 0 && uA <= 1 && uB >= 0 && uB <= 1;
+        }
+
+        function shadeColor(color, percent) {
+            let R = parseInt(color.substring(1, 3), 16);
+            let G = parseInt(color.substring(3, 5), 16);
+            let B = parseInt(color.substring(5, 7), 16);
+            R = parseInt(R * (100 + percent) / 100);
+            G = parseInt(G * (100 + percent) / 100);
+            B = parseInt(B * (100 + percent) / 100);
+            R = (R < 255) ? R : 255;
+            G = (G < 255) ? G : 255;
+            B = (B < 255) ? B : 255;
+            const RR = ((R.toString(16).length === 1) ? "0" + R.toString(16) : R.toString(16));
+            const GG = ((G.toString(16).length === 1) ? "0" + G.toString(16) : G.toString(16));
+            const BB = ((B.toString(16).length === 1) ? "0" + B.toString(16) : B.toString(16));
+            return "#" + RR + GG + BB;
+        }
+
+
+        // --- Game Setup ---
+        function resetRound() {
+            // Select a new random map, ensuring it's different from the last one
+            let newMapIndex;
+            do {
+                newMapIndex = Math.floor(Math.random() * maps.length);
+            } while (maps.length > 1 && newMapIndex === currentMapIndex);
+            currentMapIndex = newMapIndex;
+            
+            const w = canvas.width;
+            const h = canvas.height;
+            const currentMap = maps[currentMapIndex];
+
+            // Setup walls for the new map
+            walls = [];
+            walls.push({ x1: 0, y1: 0, x2: w, y2: 0 }); // Top
+            walls.push({ x1: 0, y1: h, x2: w, y2: h }); // Bottom
+            walls.push({ x1: 0, y1: 0, x2: 0, y2: h }); // Left
+            walls.push({ x1: w, y1: 0, x2: w, y2: h }); // Right
+            const mapWalls = currentMap.generateWalls(w, h);
+            walls.push(...mapWalls);
+
+            // Reset game objects and tanks at new spawn points
+            bullets = [];
+            const spawn1 = currentMap.spawns[0];
+            const spawn2 = currentMap.spawns[1];
+            tanks = [
+                new Tank(w * spawn1.x, h * spawn1.y, '#ef4444', { forward: 'KeyW', backward: 'KeyS', left: 'KeyA', right: 'KeyD', shoot: 'KeyQ' }, spawn1.angle),
+                new Tank(w * spawn2.x, h * spawn2.y, '#3b82f6', { forward: 'ArrowUp', backward: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', shoot: 'KeyM' }, spawn2.angle)
+            ];
+            gameActive = true;
+        }
+
+        function init() {
+            // Resize canvas to fit its container
+            const container = canvas.parentElement;
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            
+            resetRound();
+            showMessage("GET READY!", 1500);
+            gameLoop();
+        }
+
+        // --- Game Loop ---
+        function gameLoop() {
+            // Update
+            if (gameActive) {
+                tanks.forEach(t => t.update());
+                bullets.forEach(b => b.update());
+
+                // Bullet-tank collision
+                for (let i = bullets.length - 1; i >= 0; i--) {
+                    const bullet = bullets[i];
+                    for (let j = 0; j < tanks.length; j++) {
+                        const tank = tanks[j];
+                        if (bullet.owner !== tank && !tank.isDestroyed && isPointInTank(bullet.x, bullet.y, tank)) {
+                            tank.destroy();
+                            bullet.owner.score++;
+                            
+                            if (bullet.owner === tanks[0]) scores.player1++;
+                            else scores.player2++;
+                            
+                            score1El.textContent = scores.player1;
+                            score2El.textContent = scores.player2;
+                            
+                            bullets.splice(i, 1);
+                            gameActive = false;
+                            
+                            const winnerName = bullet.owner === tanks[0] ? "Player 1" : "Player 2";
+                            showMessage(`${winnerName} WINS!`, 2000);
+
+                            setTimeout(resetRound, 2500);
+                            break; 
+                        }
+                    }
+                    if (bullet.bounces > MAX_BOUNCES) {
+                        bullets.splice(i, 1);
+                    }
+                }
+            }
+
+            // Draw
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            walls.forEach(wall => {
+                ctx.strokeStyle = '#a0aec0'; // gray-500
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.moveTo(wall.x1, wall.y1);
+                ctx.lineTo(wall.x2, wall.y2);
+                ctx.stroke();
+            });
+            tanks.forEach(t => t.draw());
+            bullets.forEach(b => b.draw());
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- Event Listeners ---
+        window.addEventListener('keydown', e => {
+            // Prevent default browser action for game keys (like scrolling)
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyM'].includes(e.code)) {
+                e.preventDefault();
+            }
+            keys[e.code] = true;
+        });
+        window.addEventListener('keyup', e => keys[e.code] = false);
+        window.addEventListener('resize', init);
+        
+        // --- Start Game ---
+        init();
+
+    </script>
+</body>
+</html>
+
